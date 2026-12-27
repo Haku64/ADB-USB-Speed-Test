@@ -8,6 +8,7 @@ const { execFile, spawn } = require('child_process');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
+const net = require('net');
 
 // ---------------------------------------------------------------------------
 // 设置持久化
@@ -100,8 +101,12 @@ async function listDevices() {
       if (kv.length === 2) info[kv[0]] = kv[1];
     }
     const model = info.model ? info.model.replace(/_/g, ' ') : '未知设备';
-    // 无线连接（adb connect）的序列号形如 IP:PORT，含冒号；USB 连接不含冒号
-    const transport = serial.includes(':') ? '无线' : 'USB';
+    // 无线连接判定：
+    //   1. adb connect 的序列号形如 IP:PORT（含冒号）
+    //   2. 无线调试（mDNS/TLS）的序列号形如 adb-<serial>-<guid>._adb-tls-connect._tcp，
+    //      以及旧式 mDNS 服务名，均以 ._tcp 结尾
+    const isWireless = serial.includes(':') || /\._tcp$/i.test(serial);
+    const transport = isWireless ? '无线' : 'USB';
     devices.push({ serial, state, model, transport, info });
   }
   return devices;
@@ -222,38 +227,44 @@ async function runMaxStableTest(serial, opts, emit, signal) {
 async function runFixedBandwidthTest(serial, opts, emit, signal) {
   const budget = opts.duration;
   const targetBps = opts.targetBandwidth * 1024 * 1024; // 目标 bytes/s
-  const chunkBytes = opts.chunkSize * 1024 * 1024;
+  // 分块大小按「目标速率 × 1 秒」自适应（夹在 2MB~512MB），避免小块固定开销导致速率上不去
+  const chunkBytes = Math.max(2 * 1024 * 1024, Math.min(512 * 1024 * 1024, Math.round(targetBps)));
   const file = createSparseFile(chunkBytes);
   let totalBytes = 0;
   const start = Date.now();
-  let peakRate = 0; // bytes/s
+  let peakRate = 0; // 有效速率峰值（bytes/s）
   let chunkIndex = 0;
 
   try {
     while ((Date.now() - start) / 1000 < budget && !signal.stopped) {
       const res = await pushFile(serial, file, signal);
       if (res.aborted) break;
-      totalBytes += res.bytes;
-      chunkIndex += 1;
-      const rate = res.seconds > 0 ? res.bytes / res.seconds : 0;
-      if (rate > peakRate) peakRate = rate;
-      emit('progress', {
-        current: rate,
-        bytes: totalBytes,
-        elapsed: (Date.now() - start) / 1000,
-        total: budget,
-        pass: chunkIndex,
-      });
 
-      // 按目标带宽节奏，等待补齐本次块的理论耗时
-      const theoretical = chunkBytes / targetBps;
-      const wait = theoretical - res.seconds;
+      // 目标节奏：补齐本次块的理论耗时（等待时间）
+      const theoretical = res.bytes / targetBps;
+      const wait = Math.max(0, theoretical - res.seconds);
       if (wait > 0) {
         await new Promise((r) => {
           const t = setTimeout(r, wait * 1000);
           signal.onStop = () => { clearTimeout(t); r(); };
         });
       }
+
+      totalBytes += res.bytes;
+      chunkIndex += 1;
+
+      // 有效速率 = 字节 ÷（推送 + 等待）≈ 目标（若链路能跟上）
+      const cycleSeconds = res.seconds + wait;
+      const effectiveRate = cycleSeconds > 0 ? res.bytes / cycleSeconds : 0;
+      if (effectiveRate > peakRate) peakRate = effectiveRate;
+
+      emit('progress', {
+        current: effectiveRate,
+        bytes: totalBytes,
+        elapsed: (Date.now() - start) / 1000,
+        total: budget,
+        pass: chunkIndex,
+      });
     }
   } finally {
     fs.unlink(file, () => {});
@@ -265,6 +276,146 @@ async function runFixedBandwidthTest(serial, opts, emit, signal) {
   return { bytes: totalBytes, seconds, avgRate, peakRate, pass: chunkIndex, aborted: signal.stopped, target: opts.targetBandwidth };
 }
 
+// ---------------------------------------------------------------------------
+// TCP 隧道测速（adb reverse + 主机监听 + 设备端 nc 主动连入）
+// 走网络栈，口径与原项目一致，状态栏流量监控可实时显示。
+// 关键设计（对齐原项目 ADB-USB-Speed-Test）：主机先监听，设备端 toybox nc
+// 作为客户端经 adb reverse 连回主机，主机 accept 后再发送——避免「谁先就绪」竞态。
+// ---------------------------------------------------------------------------
+function getFreePort() {
+  return new Promise((resolve, reject) => {
+    const srv = net.createServer();
+    srv.once('error', reject);
+    srv.listen(0, '127.0.0.1', () => {
+      const port = srv.address().port;
+      srv.close(() => resolve(port));
+    });
+  });
+}
+
+function hostSend(socket, opts, emit, signal) {
+  return new Promise((resolve, reject) => {
+    const budget = opts.duration;
+    const targetBps = opts.mode === 'fixed' ? opts.targetBandwidth * 1024 * 1024 : null;
+    const CHUNK = 1024 * 1024; // 1 MB，与原项目一致
+    const chunk = Buffer.alloc(CHUNK, 0x5a);
+    let sent = 0;
+    let peakRate = 0;
+    const start = Date.now();
+    let lastBytes = 0;
+    let lastTime = start;
+    let finished = false;
+
+    socket.setNoDelay(true);
+    signal.onStop = () => { try { socket.destroy(); } catch {} };
+
+    socket.on('error', (e) => { if (!finished) { finished = true; reject(e); } });
+    socket.on('close', () => { if (!finished) { finished = true; finish(); } });
+
+    function finish() {
+      const seconds = (Date.now() - start) / 1000;
+      const avgRate = seconds > 0 ? sent / seconds : 0;
+      resolve({ bytes: sent, seconds, avgRate, peakRate, pass: 1, aborted: !!signal.stopped, target: opts.targetBandwidth });
+    }
+
+    function sample() {
+      const now = Date.now();
+      if (now - lastTime >= 250) {
+        const dt = (now - lastTime) / 1000;
+        const rate = dt > 0 ? (sent - lastBytes) / dt : 0;
+        if (rate > peakRate) peakRate = rate;
+        emit('progress', { current: rate, bytes: sent, elapsed: (now - start) / 1000, total: budget, pass: 1 });
+        lastBytes = sent;
+        lastTime = now;
+      }
+    }
+
+    function loop() {
+      const elapsed = (Date.now() - start) / 1000;
+      if (elapsed >= budget || signal.stopped) { socket.end(); return; }
+
+      if (targetBps) {
+        // 固定带宽：限速发送
+        const targetBytes = targetBps * elapsed;
+        if (sent >= targetBytes) { setTimeout(loop, 15); return; }
+        const n = Math.min(CHUNK, Math.ceil(targetBytes - sent));
+        sent += n;
+        socket.write(chunk.subarray(0, n));
+        sample();
+        setImmediate(loop);
+      } else {
+        // 最大速率：全速发送
+        if (socket.write(chunk)) {
+          sent += CHUNK;
+          sample();
+          setImmediate(loop);
+        } else {
+          sent += CHUNK;
+          sample();
+          socket.once('drain', loop);
+        }
+      }
+    }
+
+    // socket 已由调用方 accept 就绪，直接开始发送
+    loop();
+  });
+}
+
+// 等待设备端 nc 经 adb reverse 连入主机监听端口
+function acceptConnection(server, signal, timeoutMs) {
+  return new Promise((resolve) => {
+    let settled = false;
+    const finish = (socket, timedOut) => {
+      if (settled) return;
+      settled = true;
+      resolve({ socket, timedOut: !!timedOut });
+    };
+    const timer = setTimeout(() => finish(null, true), timeoutMs);
+    signal.onStop = () => { clearTimeout(timer); finish(null, false); };
+    server.once('connection', (s) => { clearTimeout(timer); finish(s, false); });
+    server.once('error', () => { clearTimeout(timer); finish(null, false); });
+  });
+}
+
+async function runTcpTunnelTest(serial, opts, emit, signal) {
+  const port = await getFreePort();
+
+  // 1. adb reverse：设备端 127.0.0.1:port → 主机 127.0.0.1:port
+  try { await runAdb(['-s', serial, 'reverse', '--remove', `tcp:${port}`]); } catch {}
+  await runAdb(['-s', serial, 'reverse', `tcp:${port}`, `tcp:${port}`]);
+
+  // 2. 主机先监听（保证设备连入时已就绪）
+  const server = net.createServer();
+  await new Promise((res, rej) => {
+    server.once('error', rej);
+    server.listen(port, '127.0.0.1', res);
+  });
+
+  // 3. 设备端 nc 作为客户端主动连入（经 reverse 回到主机监听端口）
+  //    注意：stdin 必须保持打开（用 'pipe' 而非 'ignore'），否则设备端 nc 的
+  //    stdin 立即 EOF，toybox nc 一连上就退出，导致「点一下就结束、0 字节」。
+  const nc = spawn(getAdb(), ['-s', serial, 'shell', `toybox nc 127.0.0.1 ${port} > /dev/null`], { windowsHide: true, stdio: ['pipe', 'ignore', 'ignore'] });
+
+  let socket = null;
+  try {
+    const accepted = await acceptConnection(server, signal, 12000);
+    if (!accepted.socket) {
+      if (signal.stopped) {
+        return { bytes: 0, seconds: 0, avgRate: 0, peakRate: 0, pass: 0, aborted: true, target: opts.targetBandwidth };
+      }
+      throw new Error(accepted.timedOut ? '设备端未建立连接（超时）' : '设备端连接失败');
+    }
+    socket = accepted.socket;
+    return await hostSend(socket, opts, emit, signal);
+  } finally {
+    try { if (socket) socket.destroy(); } catch {}
+    try { nc.kill(); } catch {}
+    try { server.close(); } catch {}
+    runAdb(['-s', serial, 'reverse', '--remove', `tcp:${port}`]).catch(() => {});
+  }
+}
+
 async function startTest(opts, emit) {
   if (activeTest) {
     throw new Error('已有测试正在进行中');
@@ -274,7 +425,9 @@ async function startTest(opts, emit) {
 
   try {
     let result;
-    if (opts.mode === 'fixed') {
+    if (opts.method === 'tcp') {
+      result = await runTcpTunnelTest(serial, opts, emit, activeTest.signal);
+    } else if (opts.mode === 'fixed') {
       result = await runFixedBandwidthTest(serial, opts, emit, activeTest.signal);
     } else {
       result = await runMaxStableTest(serial, opts, emit, activeTest.signal);
