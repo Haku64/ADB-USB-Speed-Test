@@ -100,9 +100,8 @@ async function listDevices() {
       if (kv.length === 2) info[kv[0]] = kv[1];
     }
     const model = info.model ? info.model.replace(/_/g, ' ') : '未知设备';
-    const transport = info.transport_id !== undefined
-      ? (info.transport_id.startsWith('1') ? 'USB' : '无线')
-      : (serial.includes(':') ? '无线' : 'USB');
+    // 无线连接（adb connect）的序列号形如 IP:PORT，含冒号；USB 连接不含冒号
+    const transport = serial.includes(':') ? '无线' : 'USB';
     devices.push({ serial, state, model, transport, info });
   }
   return devices;
@@ -140,39 +139,16 @@ function cleanupRemote(serial) {
   runAdb(['-s', serial, 'shell', 'rm', '-f', tmpRemote]).catch(() => {});
 }
 
-// 单次推送，并轮询设备端文件大小以计算实时速率
-function pushOnce(serial, srcPath, onSample, signal) {
+// 单次推送，返回耗时与字节数（据此计算该次推送的速率）
+function pushFile(serial, srcPath, signal) {
   return new Promise((resolve, reject) => {
     const total = fs.statSync(srcPath).size;
     const start = Date.now();
-    let lastBytes = 0;
-    let lastTime = start;
-    let done = false;
 
     const child = spawn(getAdb(), ['-s', serial, 'push', srcPath, tmpRemote], {
       windowsHide: true,
       stdio: ['ignore', 'pipe', 'pipe'],
     });
-
-    const poll = setInterval(() => {
-      execFile(getAdb(), ['-s', serial, 'shell', 'stat', '-c', '%s', tmpRemote], { timeout: 4000, windowsHide: true }, (err, stdout) => {
-        if (done) return;
-        const bytes = parseInt((stdout || '').trim(), 10);
-        if (!Number.isFinite(bytes)) return;
-        const now = Date.now();
-        const dt = (now - lastTime) / 1000;
-        if (dt <= 0) return;
-        const rate = (bytes - lastBytes) / dt; // bytes/s
-        lastBytes = bytes;
-        lastTime = now;
-        onSample({
-          bytes,
-          total,
-          rate,
-          elapsed: (now - start) / 1000,
-        });
-      });
-    }, 400);
 
     if (signal) {
       signal.onStop = () => {
@@ -180,27 +156,16 @@ function pushOnce(serial, srcPath, onSample, signal) {
       };
     }
 
-    child.on('error', (e) => {
-      if (done) return;
-      done = true;
-      clearInterval(poll);
-      reject(e);
-    });
+    child.on('error', (e) => reject(e));
 
     child.on('close', (code) => {
-      if (done) return;
-      done = true;
-      clearInterval(poll);
       const seconds = (Date.now() - start) / 1000;
       if (code === 0) {
         resolve({ bytes: total, seconds, aborted: false });
+      } else if (signal && signal.stopped) {
+        resolve({ bytes: 0, seconds, aborted: true });
       } else {
-        // 被用户取消视为 aborted
-        if (signal && signal.stopped) {
-          resolve({ bytes: lastBytes, seconds, aborted: true });
-        } else {
-          reject(new Error(`adb push 失败（退出码 ${code}）`));
-        }
+        reject(new Error(`adb push 失败（退出码 ${code}）`));
       }
     });
   });
@@ -210,27 +175,39 @@ let activeTest = null; // { signal: { stopped, onStop } }
 
 async function runMaxStableTest(serial, opts, emit, signal) {
   const budget = opts.duration;
-  const file = createSparseFile(256 * 1024 * 1024); // 256 MB 稀疏文件
+  let chunkBytes = 64 * 1024 * 1024; // 起始 64 MB，按速率自适应
+  let file = createSparseFile(chunkBytes);
   let totalBytes = 0;
   const start = Date.now();
   let pass = 0;
-  let peakRate = 0;
+  let peakRate = 0; // bytes/s
 
   try {
     while ((Date.now() - start) / 1000 < budget && !signal.stopped) {
       pass += 1;
-      await pushOnce(serial, file, (s) => {
-        const mbps = s.rate / (1024 * 1024);
-        if (mbps > peakRate) peakRate = mbps;
-        emit('progress', {
-          current: s.rate,
-          bytes: totalBytes + s.bytes,
-          elapsed: (Date.now() - start) / 1000,
-          total: budget * 1,
-          pass,
-        });
-      }, signal);
-      totalBytes += 256 * 1024 * 1024;
+      const res = await pushFile(serial, file, signal);
+      if (res.aborted) break;
+      totalBytes += res.bytes;
+      const rate = res.seconds > 0 ? res.bytes / res.seconds : 0; // bytes/s
+      if (rate > peakRate) peakRate = rate;
+      emit('progress', {
+        current: rate,
+        bytes: totalBytes,
+        elapsed: (Date.now() - start) / 1000,
+        total: budget,
+        pass,
+      });
+
+      // 自适应分块：让每次推送约 0.5~2 秒，兼顾实时性与准确度
+      if (res.seconds < 0.5 && chunkBytes < 512 * 1024 * 1024) {
+        chunkBytes *= 2;
+        fs.unlink(file, () => {});
+        file = createSparseFile(chunkBytes);
+      } else if (res.seconds > 2 && chunkBytes > 8 * 1024 * 1024) {
+        chunkBytes = Math.max(8 * 1024 * 1024, Math.floor(chunkBytes / 2));
+        fs.unlink(file, () => {});
+        file = createSparseFile(chunkBytes);
+      }
     }
   } finally {
     fs.unlink(file, () => {});
@@ -249,30 +226,28 @@ async function runFixedBandwidthTest(serial, opts, emit, signal) {
   const file = createSparseFile(chunkBytes);
   let totalBytes = 0;
   const start = Date.now();
-  let peakRate = 0;
+  let peakRate = 0; // bytes/s
   let chunkIndex = 0;
 
   try {
     while ((Date.now() - start) / 1000 < budget && !signal.stopped) {
-      const chunkStart = Date.now();
-      await pushOnce(serial, file, (s) => {
-        const mbps = s.rate / (1024 * 1024);
-        if (mbps > peakRate) peakRate = mbps;
-        emit('progress', {
-          current: s.rate,
-          bytes: totalBytes + s.bytes,
-          elapsed: (Date.now() - start) / 1000,
-          total: budget * 1,
-          pass: chunkIndex + 1,
-        });
-      }, signal);
-      totalBytes += chunkBytes;
+      const res = await pushFile(serial, file, signal);
+      if (res.aborted) break;
+      totalBytes += res.bytes;
       chunkIndex += 1;
+      const rate = res.seconds > 0 ? res.bytes / res.seconds : 0;
+      if (rate > peakRate) peakRate = rate;
+      emit('progress', {
+        current: rate,
+        bytes: totalBytes,
+        elapsed: (Date.now() - start) / 1000,
+        total: budget,
+        pass: chunkIndex,
+      });
 
       // 按目标带宽节奏，等待补齐本次块的理论耗时
-      const pushTime = (Date.now() - chunkStart) / 1000;
       const theoretical = chunkBytes / targetBps;
-      const wait = theoretical - pushTime;
+      const wait = theoretical - res.seconds;
       if (wait > 0) {
         await new Promise((r) => {
           const t = setTimeout(r, wait * 1000);
