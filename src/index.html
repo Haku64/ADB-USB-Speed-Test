@@ -1,0 +1,399 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>ADB USB 测速工具</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <!-- ===================== 图标集（Material Symbols Rounded） ===================== -->
+  <svg width="0" height="0" style="position:absolute" aria-hidden="true">
+    <defs>
+      <symbol id="i-device" viewBox="0 0 24 24"><path d="M17 1.01 7 1c-1.1 0-2 .9-2 2v18c0 1.1.9 2 2 2h10c1.1 0 2-.9 2-2V3c0-1.1-.9-1.99-2-1.99zM17 19H7V5h10v14z"/></symbol>
+      <symbol id="i-speed" viewBox="0 0 24 24"><path d="M20.38 8.57l-1.23 1.85a8 8 0 0 1-.22 7.58H5.07A8 8 0 0 1 15.58 6.85l1.85-1.23A10 10 0 0 0 3.35 19a2 2 0 0 0 1.72 1h13.85a2 2 0 0 0 1.74-1 10 10 0 0 0-.27-10.44z"/><path d="M10.59 15.41a2 2 0 0 0 2.83 0l5.66-8.49-8.49 5.66a2 2 0 0 0 0 2.83z"/></symbol>
+      <symbol id="i-chart" viewBox="0 0 24 24"><path d="M5 9.2h3V19H5V9.2zM10.6 5h2.8v14h-2.8V5zm5.6 8H19v6h-2.8v-6z"/></symbol>
+      <symbol id="i-settings" viewBox="0 0 24 24"><path d="M19.14 12.94c.04-.3.06-.61.06-.94 0-.32-.02-.64-.07-.94l2.03-1.58c.18-.14.23-.41.12-.61l-1.92-3.32c-.12-.22-.37-.29-.59-.22l-2.39.96c-.5-.38-1.03-.7-1.62-.94l-.36-2.54c-.04-.24-.24-.41-.48-.41h-3.84c-.24 0-.43.17-.47.41l-.36 2.54c-.59.24-1.13.57-1.62.94l-2.39-.96c-.22-.08-.47 0-.59.22L2.74 8.87c-.12.21-.08.47.12.61l2.03 1.58c-.05.3-.09.63-.09.94s.02.64.07.94l-2.03 1.58c-.18.14-.23.41-.12.61l1.92 3.32c.12.22.37.29.59.22l2.39-.96c.5.38 1.03.7 1.62.94l.36 2.54c.05.24.24.41.48.41h3.84c.24 0 .44-.17.47-.41l.36-2.54c.59-.24 1.13-.56 1.62-.94l2.39.96c.22.08.47 0 .59-.22l1.92-3.32c.12-.22.07-.47-.12-.61l-2.01-1.58zM12 15.6c-1.98 0-3.6-1.62-3.6-3.6s1.62-3.6 3.6-3.6 3.6 1.62 3.6 3.6-1.62 3.6-3.6 3.6z"/></symbol>
+      <symbol id="i-info" viewBox="0 0 24 24"><path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm1 15h-2v-6h2v6zm0-8h-2V7h2v2z"/></symbol>
+      <symbol id="i-play" viewBox="0 0 24 24"><path d="M8 5v14l11-7L8 5z"/></symbol>
+      <symbol id="i-stop" viewBox="0 0 24 24"><path d="M6 6h12v12H6V6z"/></symbol>
+      <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M17.65 6.35A7.958 7.958 0 0 0 12 4c-4.42 0-7.99 3.58-7.99 8s3.57 8 7.99 8c3.73 0 6.84-2.55 7.73-6h-2.08A5.99 5.99 0 0 1 12 18c-3.31 0-6-2.69-6-6s2.69-6 6-6c1.66 0 3.14.69 4.22 1.78L13 11h7V4l-2.35 2.35z"/></symbol>
+      <symbol id="i-check" viewBox="0 0 24 24"><path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm-2 15-5-5 1.41-1.41L10 14.17l7.59-7.59L19 8l-9 9z"/></symbol>
+      <symbol id="i-warn" viewBox="0 0 24 24"><path d="M1 21h22L12 2 1 21zm12-3h-2v-2h2v2zm0-4h-2v-4h2v4z"/></symbol>
+      <symbol id="i-error" viewBox="0 0 24 24"><path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm1 15h-2v-2h2v2zm0-4h-2V7h2v6z"/></symbol>
+      <symbol id="i-cable" viewBox="0 0 24 24"><path d="M20 5V4c0-.55-.45-1-1-1h-2c-.55 0-1 .45-1 1v1h-1v4c0 .55.45 1 1 1h1v7c0 1.1-.9 2-2 2s-2-.9-2-2V7c0-2.21-1.79-4-4-4S5 4.79 5 7v7H4c-.55 0-1 .45-1 1v4h1v1c0 .55.45 1 1 1h2c.55 0 1-.45 1-1v-1h1v-4c0-.55-.45-1-1-1H7V7c0-1.1.9-2 2-2s2 .9 2 2v10c0 2.21 1.79 4 4 4s4-1.79 4-4v-7h1c.55 0 1-.45 1-1V5h-1z"/></symbol>
+      <symbol id="i-link" viewBox="0 0 24 24"><path d="M19 19H5V5h7V3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14c1.1 0 2-.9 2-2v-7h-2v7zM14 3v2h3.59l-9.83 9.83 1.41 1.41L19 6.41V10h2V3h-7z"/></symbol>
+      <symbol id="i-clock" viewBox="0 0 24 24"><path d="M11.99 2C6.47 2 2 6.48 2 12s4.47 10 9.99 10C17.52 22 22 17.52 22 12S17.52 2 11.99 2zM12 20c-4.42 0-8-3.58-8-8s3.58-8 8-8 8 3.58 8 8-3.58 8-8 8zm.5-13H11v6l5.25 3.15.75-1.23-4.5-2.67z"/></symbol>
+      <symbol id="i-download" viewBox="0 0 24 24"><path d="M19 9h-4V3H9v6H5l7 7 7-7zM5 18v2h14v-2H5z"/></symbol>
+      <symbol id="i-folder" viewBox="0 0 24 24"><path d="M20 6h-8l-2-2H4c-1.1 0-1.99.9-1.99 2L2 18c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V8c0-1.1-.9-2-2-2zm0 12H4V8h16v10z"/></symbol>
+      <symbol id="i-bolt" viewBox="0 0 24 24"><path d="M11 21h-1l1-7H7.5c-.58 0-.57-.32-.38-.66.19-.34.05-.08.07-.12C8.48 10.94 10.42 7.54 13 3h1l-1 7h3.5c.49 0 .56.33.47.51l-.07.15C12.96 17.55 11 21 11 21z"/></symbol>
+      <symbol id="i-storage" viewBox="0 0 24 24"><path d="M12 2C7.58 2 4 3.79 4 6s3.58 4 8 4 8-1.79 8-4-3.58-4-8-4zm0 6c-3.31 0-6-.9-6-2s2.69-2 6-2 6 .9 6 2-2.69 2-6 2zm0 4c-4.42 0-8-1.79-8-4v3c0 2.21 3.58 4 8 4s8-1.79 8-4V8c0 2.21-3.58 4-8 4zm0 6c-4.42 0-8-1.79-8-4v3c0 2.21 3.58 4 8 4s8-1.79 8-4v-3c0 2.21-3.58 4-8 4z"/></symbol>
+      <symbol id="i-timer" viewBox="0 0 24 24"><path d="M9 1h6v2H9V1zm10.03 6.39 1.42-1.42c-.43-.51-.9-.99-1.41-1.41l-1.42 1.42A8.962 8.962 0 0 0 12 4c-4.97 0-9 4.03-9 9s4.02 9 9 9 9-4.03 9-9c0-2.12-.74-4.07-1.97-5.61zM13 14h-2V8h2v6z"/></symbol>
+      <symbol id="i-github" viewBox="0 0 24 24"><path d="M12 .5C5.65.5.5 5.65.5 12c0 5.08 3.29 9.39 7.86 10.91.58.11.79-.25.79-.56 0-.28-.01-1.02-.02-2-3.2.7-3.88-1.54-3.88-1.54-.53-1.33-1.28-1.69-1.28-1.69-1.04-.71.08-.7.08-.7 1.15.08 1.76 1.18 1.76 1.18 1.02 1.75 2.68 1.25 3.34.95.1-.74.4-1.25.73-1.54-2.55-.29-5.23-1.28-5.23-5.68 0-1.25.45-2.28 1.18-3.08-.12-.29-.51-1.46.11-3.05 0 0 .96-.31 3.15 1.18a10.9 10.9 0 0 1 5.74 0c2.18-1.49 3.14-1.18 3.14-1.18.63 1.59.24 2.76.12 3.05.74.8 1.18 1.83 1.18 3.08 0 4.41-2.69 5.38-5.25 5.67.41.35.77 1.04.77 2.1 0 1.52-.01 2.74-.01 3.11 0 .31.21.68.8.56A11.5 11.5 0 0 0 23.5 12C23.5 5.65 18.35.5 12 .5z"/></symbol>
+    </defs>
+  </svg>
+
+  <div class="app">
+    <!-- ===================== 侧边栏 ===================== -->
+    <aside class="sidebar">
+      <div class="brand">
+        <div class="brand-mark">
+          <svg class="icon"><use href="#i-bolt"/></svg>
+        </div>
+        <div class="brand-text">
+          <span class="brand-name">ADB 测速</span>
+          <span class="brand-sub">USB Speed Test</span>
+        </div>
+      </div>
+
+      <nav class="nav" aria-label="主导航">
+        <button class="nav-item is-active" data-page="device">
+          <svg class="icon"><use href="#i-device"/></svg>
+          <span>设备</span>
+        </button>
+        <button class="nav-item" data-page="test">
+          <svg class="icon"><use href="#i-speed"/></svg>
+          <span>测速</span>
+        </button>
+        <button class="nav-item" data-page="results">
+          <svg class="icon"><use href="#i-chart"/></svg>
+          <span>结果</span>
+        </button>
+        <button class="nav-item" data-page="settings">
+          <svg class="icon"><use href="#i-settings"/></svg>
+          <span>设置</span>
+        </button>
+      </nav>
+
+      <div class="nav-bottom">
+        <button class="nav-item" data-page="about">
+          <svg class="icon"><use href="#i-info"/></svg>
+          <span>关于</span>
+        </button>
+      </div>
+
+      <div class="sidebar-foot">
+        <span class="version-chip">v1.0.0</span>
+      </div>
+    </aside>
+
+    <!-- ===================== 主内容区 ===================== -->
+    <main class="content">
+      <!-- 设备 -->
+      <section class="page is-active" id="page-device">
+        <header class="page-head">
+          <div>
+            <h1>设备</h1>
+            <p class="page-sub">检测 ADB 与已连接的 Android 设备</p>
+          </div>
+          <button class="btn btn-tonal" id="btn-refresh-device">
+            <svg class="icon"><use href="#i-refresh"/></svg>刷新
+          </button>
+        </header>
+
+        <!-- ADB 状态 -->
+        <div class="card adb-card" id="adb-card">
+          <div class="adb-status">
+            <div class="adb-icon" id="adb-icon"><svg class="icon"><use href="#i-cable"/></svg></div>
+            <div class="adb-info">
+              <div class="adb-title-row">
+                <span class="adb-title" id="adb-title">正在检测 ADB…</span>
+                <span class="badge" id="adb-badge" hidden></span>
+              </div>
+              <p class="adb-desc" id="adb-desc">请稍候</p>
+            </div>
+          </div>
+          <div class="adb-actions" id="adb-actions" hidden>
+            <button class="btn btn-tonal" id="btn-pick-adb">
+              <svg class="icon"><use href="#i-folder"/></svg>选择 ADB 文件夹
+            </button>
+            <button class="btn btn-outlined" id="btn-download-adb">
+              <svg class="icon"><use href="#i-download"/></svg>下载 Platform Tools
+            </button>
+          </div>
+        </div>
+
+        <!-- 设备列表 -->
+        <div class="section-title-row">
+          <h2>已连接设备</h2>
+          <span class="count-pill" id="device-count">0 台</span>
+        </div>
+        <div class="device-list" id="device-list">
+          <div class="empty-state" id="device-empty">
+            <div class="empty-icon"><svg class="icon"><use href="#i-device"/></svg></div>
+            <p class="empty-title">未发现设备</p>
+            <p class="empty-desc">请通过 USB 连接设备，并在开发者选项中开启「USB 调试」。</p>
+          </div>
+        </div>
+      </section>
+
+      <!-- 测速 -->
+      <section class="page" id="page-test">
+        <header class="page-head">
+          <div>
+            <h1>测速</h1>
+            <p class="page-sub">测量设备经 ADB/USB 链路的传输速度</p>
+          </div>
+        </header>
+
+        <div class="test-grid">
+          <!-- 测试配置 -->
+          <div class="card config-card">
+            <h2 class="card-title">测试配置</h2>
+
+            <div class="field">
+              <label class="field-label">目标设备</label>
+              <div class="device-select" id="test-device-select">
+                <div class="ds-inner">
+                  <svg class="icon ds-icon"><use href="#i-device"/></svg>
+                  <div class="ds-text">
+                    <span class="ds-name" id="test-device-name">未选择设备</span>
+                    <span class="ds-sub" id="test-device-sub">请先在「设备」页选择设备</span>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <div class="field">
+              <label class="field-label">测试模式</label>
+              <div class="segmented" role="tablist" id="mode-seg">
+                <button class="seg is-active" data-mode="max">最大稳定速率</button>
+                <button class="seg" data-mode="fixed">固定带宽</button>
+              </div>
+              <p class="field-hint" id="mode-hint">不限带宽，测量链路可达到的最大稳定速率；连接中断时自动降速重试。</p>
+            </div>
+
+            <div class="field" id="field-bandwidth" hidden>
+              <label class="field-label">目标带宽（MB/s）</label>
+              <input class="input" type="number" id="input-bandwidth" min="1" max="1000" value="20" />
+              <p class="field-hint">以固定带宽节奏推送，校验链路能否在该速率下稳定运行。</p>
+            </div>
+
+            <div class="field">
+              <label class="field-label">测试时长（秒）</label>
+              <input class="input" type="number" id="input-duration" min="10" max="600" value="60" />
+              <p class="field-hint">默认 60 秒，可设置 10–600 秒。参考项目默认 600 秒。</p>
+            </div>
+
+            <label class="switch-row">
+              <span class="switch-text">
+                <span class="switch-label">自动降速重试</span>
+                <span class="switch-desc">连接丢失时以更低带宽自动重试</span>
+              </span>
+              <span class="switch">
+                <input type="checkbox" id="input-retry" checked />
+                <span class="switch-track"></span>
+              </span>
+            </label>
+
+            <button class="btn btn-primary btn-lg" id="btn-start">
+              <svg class="icon"><use href="#i-play"/></svg>
+              <span id="btn-start-text">开始测试</span>
+            </button>
+          </div>
+
+          <!-- 实时结果 -->
+          <div class="card live-card" id="live-card">
+            <div class="live-head">
+              <div class="live-title-row">
+                <h2 class="card-title">实时结果</h2>
+                <span class="badge badge-idle" id="live-badge">待测试</span>
+              </div>
+            </div>
+
+            <div class="hero-rate">
+              <div class="hero-value" id="rate-current">—</div>
+              <div class="hero-unit">MB/s</div>
+              <div class="hero-label">当前速率</div>
+            </div>
+
+            <div class="metric-grid">
+              <div class="metric">
+                <div class="metric-label">平均速率</div>
+                <div class="metric-value" id="rate-avg">— <span class="metric-unit">MB/s</span></div>
+              </div>
+              <div class="metric">
+                <div class="metric-label">峰值速率</div>
+                <div class="metric-value" id="rate-peak">— <span class="metric-unit">MB/s</span></div>
+              </div>
+              <div class="metric">
+                <div class="metric-label">已传输</div>
+                <div class="metric-value" id="data-bytes">—</div>
+              </div>
+              <div class="metric">
+                <div class="metric-label">已用时间</div>
+                <div class="metric-value" id="data-elapsed">—</div>
+              </div>
+            </div>
+
+            <div class="progress">
+              <div class="progress-track">
+                <div class="progress-fill" id="progress-fill" style="width:0%"></div>
+              </div>
+              <div class="progress-meta">
+                <span id="progress-label">等待开始</span>
+                <span id="progress-pct">0%</span>
+              </div>
+            </div>
+
+            <p class="live-note" id="live-note">测试结果反映的是 ADB/TCP 传输路径的实际吞吐，并非 USB 链路的理论物理速率。</p>
+          </div>
+        </div>
+      </section>
+
+      <!-- 结果 -->
+      <section class="page" id="page-results">
+        <header class="page-head">
+          <div>
+            <h1>结果</h1>
+            <p class="page-sub">查看最近一次测试摘要与历史记录</p>
+          </div>
+          <button class="btn btn-text" id="btn-clear-history" hidden>
+            <svg class="icon"><use href="#i-error"/></svg>清空记录
+          </button>
+        </header>
+
+        <div class="summary-strip" id="summary-strip">
+          <div class="summary-card">
+            <div class="summary-label">最近测试</div>
+            <div class="summary-value" id="sum-mode">—</div>
+            <div class="summary-sub" id="sum-time">尚无记录</div>
+          </div>
+          <div class="summary-card">
+            <div class="summary-label">平均速率</div>
+            <div class="summary-value" id="sum-avg">— <span class="summary-unit">MB/s</span></div>
+          </div>
+          <div class="summary-card">
+            <div class="summary-label">峰值速率</div>
+            <div class="summary-value" id="sum-peak">— <span class="summary-unit">MB/s</span></div>
+          </div>
+          <div class="summary-card">
+            <div class="summary-label">传输总量</div>
+            <div class="summary-value" id="sum-bytes">—</div>
+          </div>
+        </div>
+
+        <div class="section-title-row">
+          <h2>历史记录</h2>
+        </div>
+        <div class="history-list" id="history-list">
+          <div class="empty-state" id="history-empty">
+            <div class="empty-icon"><svg class="icon"><use href="#i-chart"/></svg></div>
+            <p class="empty-title">暂无记录</p>
+            <p class="empty-desc">完成一次测速后，结果会显示在这里。</p>
+          </div>
+        </div>
+      </section>
+
+      <!-- 设置 -->
+      <section class="page" id="page-settings">
+        <header class="page-head">
+          <div>
+            <h1>设置</h1>
+            <p class="page-sub">配置 ADB 路径与测试默认参数</p>
+          </div>
+        </header>
+
+        <div class="card settings-card">
+          <h2 class="card-title">ADB 路径</h2>
+          <p class="card-desc">用于调用 Android Debug Bridge（ADB）的可执行文件位置。</p>
+          <div class="settings-path">
+            <div class="path-box">
+              <svg class="icon"><use href="#i-folder"/></svg>
+              <span class="path-text" id="settings-adb-path">使用 PATH 环境变量中的 adb</span>
+            </div>
+            <div class="path-actions">
+              <button class="btn btn-tonal" id="btn-settings-pick">
+                <svg class="icon"><use href="#i-folder"/></svg>选择文件夹
+              </button>
+              <button class="btn btn-outlined" id="btn-settings-download">
+                <svg class="icon"><use href="#i-download"/></svg>下载 Platform Tools
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <div class="card settings-card">
+          <h2 class="card-title">测试默认值</h2>
+          <p class="card-desc">这些值会在每次打开「测速」页时作为初始配置。</p>
+
+          <div class="settings-grid">
+            <div class="field">
+              <label class="field-label">默认测试时长（秒）</label>
+              <input class="input" type="number" id="settings-duration" min="10" max="600" value="60" />
+            </div>
+            <div class="field">
+              <label class="field-label">默认模式</label>
+              <div class="segmented" id="settings-mode-seg">
+                <button class="seg is-active" data-mode="max">最大稳定速率</button>
+                <button class="seg" data-mode="fixed">固定带宽</button>
+              </div>
+            </div>
+            <div class="field">
+              <label class="field-label">固定带宽目标（MB/s）</label>
+              <input class="input" type="number" id="settings-bandwidth" min="1" max="1000" value="20" />
+            </div>
+          </div>
+
+          <label class="switch-row">
+            <span class="switch-text">
+              <span class="switch-label">自动降速重试</span>
+              <span class="switch-desc">连接丢失时以更低带宽自动重试</span>
+            </span>
+            <span class="switch">
+              <input type="checkbox" id="settings-retry" checked />
+              <span class="switch-track"></span>
+            </span>
+          </label>
+        </div>
+
+        <div class="card settings-card save-row">
+          <span class="save-hint" id="settings-save-hint"></span>
+          <button class="btn btn-primary" id="btn-save-settings">保存设置</button>
+        </div>
+      </section>
+
+      <!-- 关于 -->
+      <section class="page" id="page-about">
+        <header class="page-head">
+          <div>
+            <h1>关于</h1>
+            <p class="page-sub">关于本工具与使用的开源项目</p>
+          </div>
+        </header>
+
+        <div class="card about-card">
+          <div class="about-hero">
+            <div class="about-mark">
+              <svg class="icon"><use href="#i-bolt"/></svg>
+            </div>
+            <div class="about-head">
+              <h2>ADB USB 测速工具</h2>
+              <span class="version-chip">v1.0.0</span>
+            </div>
+            <p class="about-desc">
+              一款轻量、易用的桌面工具，用于测量 Android 设备与 VR 头显通过
+              ADB / USB 连接时的实际传输速度。支持「最大稳定速率」和「固定带宽」两种测试模式，
+              并实时显示平均速率、传输数据量、用时及剩余时间等指标。
+            </p>
+          </div>
+        </div>
+
+        <div class="section-title-row">
+          <h2>使用的开源项目</h2>
+        </div>
+
+        <div class="credit-list" id="credit-list">
+          <!-- 由 JS 动态填充 -->
+        </div>
+
+        <p class="about-foot">本工具为独立作品，与上述项目均无隶属关系。所有商标归其各自所有者所有。</p>
+      </section>
+    </main>
+  </div>
+
+  <div class="snackbar" id="snackbar" role="status" aria-live="polite"></div>
+
+  <script src="app.js"></script>
+</body>
+</html>

@@ -1,0 +1,55 @@
+{
+  "name": "adb-usb-speed-test",
+  "productName": "ADB USB 测速工具",
+  "version": "1.0.0",
+  "description": "一款轻量、易用的桌面工具，用于测量 Android 设备与 VR 头显通过 ADB / USB 连接时的实际传输速度。",
+  "main": "main.js",
+  "author": "ADB USB 测速工具 贡献者",
+  "license": "MIT",
+  "homepage": "https://github.com/Haku64/ADB-USB-Speed-Test",
+  "scripts": {
+    "start": "electron .",
+    "dist": "electron-builder --win --x64",
+    "dist:dir": "electron-builder --win --x64 --dir",
+    "pack": "electron-builder --win --x64 --publish never"
+  },
+  "devDependencies": {
+    "electron": "^31.3.1",
+    "electron-builder": "^26.18.0"
+  },
+  "build": {
+    "appId": "com.adb.usbspeedtest",
+    "productName": "ADB USB 测速工具",
+    "copyright": "Copyright © 2026 ADB USB 测速工具 贡献者",
+    "directories": {
+      "output": "dist",
+      "buildResources": "build"
+    },
+    "files": [
+      "main.js",
+      "preload.js",
+      "src/**/*",
+      "!**/*.map"
+    ],
+    "asar": true,
+    "electronDist": "node_modules/electron/dist",
+    "win": {
+      "target": [
+        { "target": "nsis", "arch": ["x64"] },
+        { "target": "zip", "arch": ["x64"] }
+      ],
+      "icon": "build/icon.png",
+      "artifactName": "ADB-USB-Speed-Test-${version}-${arch}-portable.${ext}"
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowElevation": true,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "ADB USB 测速工具",
+      "artifactName": "ADB-USB-Speed-Test-${version}-setup.${ext}"
+    }
+  }
+}
