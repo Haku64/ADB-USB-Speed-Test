@@ -329,6 +329,8 @@
       sub.textContent = '请先在「设备」页选择设备';
       sel.classList.add('is-empty');
     }
+    // 同步「开始测试」按钮的可用状态（选中设备后需重新启用）
+    $('#btn-start').disabled = running ? false : !selectedSerial;
   }
 
   function wireSegmented(rootSel, onChange) {
