@@ -20,6 +20,15 @@
 
 「ADB USB 测速工具」参考 [ADB-USB-Speed-Test](https://github.com/urscaviezel/ADB-USB-Speed-Test/releases) 的功能定位，是一款基于 Electron 的开源桌面软件。它面向 Android 开发者、测试工程师与 VR 内容创作者，帮助快速评估设备经 ADB / USB 链路的真实传输性能。界面采用 **Material Design 3（Material You）** 暖色极简卡片风格，全中文，轻量友好。
 
+## 界面预览
+
+<p align="center">
+  <img src="screenshots/device.png" alt="设备页" width="48%" />
+  <img src="screenshots/test.png" alt="测速页" width="48%" />
+</p>
+
+<p align="center"><sub>左：「设备」页 · 右：「测速」页（测试配置 + 实时结果）</sub></p>
+
 ## 功能特性
 
 - 📱 **设备检测**：实时检测 ADB（版本、路径）并列出已连接设备，展示型号、序列号、USB/无线、Android 版本。
