@@ -426,7 +426,7 @@
 
   function onProgress(p) {
     $('#rate-current').textContent = fmtRate(p.current);
-    $('#rate-avg').innerHTML = `${fmtRate(p.bytes / Math.max(p.elapsed, 0.001) / 1e6)} <span class="metric-unit">MB/s</span>`;
+    $('#rate-avg').innerHTML = `${fmtRate(p.bytes / Math.max(p.elapsed, 0.001))} <span class="metric-unit">MB/s</span>`;
     $('#data-bytes').textContent = fmtBytes(p.bytes);
     $('#data-elapsed').textContent = fmtClock(p.elapsed);
     const pct = p.total ? Math.min(100, (p.elapsed / p.total) * 100) : 0;
